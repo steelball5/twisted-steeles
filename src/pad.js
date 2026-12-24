@@ -11,7 +11,8 @@ const LAYOUTS = {
   sony: { b: [B(1), B(2), B(0), B(3), B(4), B(5), B(6), B(7), B(8), B(9), B(10), B(11)], hat: 9 },
 };
 const seen = new Map(); // index -> { id, lo, moved } so an untouched trigger never reads as half pressed
-const track = p => { let s = seen.get(p.index); if (!s || s.id !== p.id) { s = { id: p.id, first: [...p.axes], low: p.axes.map(v => v <= -.9), moved: p.axes.map(() => false) }; seen.set(p.index, s); } p.axes.forEach((v, i) => { if (v <= -.9) s.low[i] = true; if (Math.abs(v - (s.first[i] ?? 0)) > .05) s.moved[i] = true; }); return s; };
+const track = p => { let s = seen.get(p.index); if (!s || s.id !== p.id) { s = { id: p.id, first: [...p.axes], low: p.axes.map(v => v <= -.9), rest: p.axes.map(() => 0), moved: p.axes.map(() => false) }; seen.set(p.index, s); } p.axes.forEach((v, i) => { if (v <= -.98) s.rest[i]++; else if (v > -.7 && v < .7 && s.rest[i] < 45) s.rest[i] = 0; if (v <= -.9) s.low[i] = true; if (Math.abs(v - (s.first[i] ?? 0)) > .05) s.moved[i] = true; }); return s; };
+export const forget = () => seen.clear();
 export const layoutOf = p => p.mapping === 'standard' ? null : /054c|sony|dualshock|dualsense/i.test(p.id) ? 'sony' : p.buttons.length >= 14 ? 'bluetooth' : 'wired';
 const val = (p, i) => p.buttons[i]?.value || (p.buttons[i]?.pressed ? 1 : 0);
 export function source(p, m) { if (!m) return 0; if (m.b !== undefined) return val(p, m.b); const v = p.axes[m.a] ?? 0; const s = track(p); if (!s.moved[m.a] && Math.abs(v - m.r) > .2) return 0; return clamp((v - m.r) / (m.v - m.r), 0, 1); }
@@ -19,8 +20,10 @@ export function normal(p) {
   const L = layoutOf(p); const s = track(p); if (!L) return { buttons: Array.from({ length: 17 }, (_, i) => val(p, i)), axes: [...p.axes] };
   const l = LAYOUTS[L], o = new Array(17).fill(0), trig = i => { const v = p.axes[i]; if (v === undefined || !s.moved[i]) return 0; return s.low[i] ? clamp((v + 1) / 2, 0, 1) : clamp(v, 0, 1); };
   l.b.forEach((m, i) => { o[i] = m.b !== undefined ? val(p, m.b) : trig(m.t); }); for (const k in l.alt || {}) o[k] = Math.max(o[k], val(p, l.alt[k].b));
-  const h = p.axes[l.hat]; if (h !== undefined && h >= -1.01 && h <= 1.01 && s.moved[l.hat]) { const d = Math.round((h + 1) * 3.5); if (d === 7 || d <= 1) o[12] = 1; if (d >= 1 && d <= 3) o[15] = 1; if (d >= 3 && d <= 5) o[13] = 1; if (d >= 5) o[14] = 1; }
+  const h = p.axes[l.hat]; if (h !== undefined && h >= -1.01 && h <= 1.01 && Math.abs(h) > .05 && s.moved[l.hat]) { const d = Math.round((h + 1) * 3.5); if (d === 7 || d <= 1) o[12] = 1; if (d >= 1 && d <= 3) o[15] = 1; if (d >= 3 && d <= 5) o[13] = 1; if (d >= 5) o[14] = 1; }
   else if (l.hat2 && p.axes.length < 9) { const [x, y] = l.hat2.map(i => p.axes[i] || 0); if (x < -.5) o[14] = 1; if (x > .5) o[15] = 1; if (y < -.5) o[12] = 1; if (y > .5) o[13] = 1; }
+  // Triggers are not always where the layout expects. An axis that sits at the bottom is a trigger, wherever it is.
+  const [lt, rt] = [l.b[6].t, l.b[7].t]; if (lt !== undefined) { const used = i => i === lt || i === rt || i === l.hat || i < 2, odd = p.axes.map((v, i) => i).filter(i => !used(i) && s.rest[i] >= 45); if (odd.length && !s.moved[lt] && !s.moved[rt]) { const f = i => clamp((p.axes[i] + 1) / 2, 0, 1); if (odd.length > 1) o[6] = Math.max(o[6], f(odd[0])); o[7] = Math.max(o[7], f(odd[odd.length - 1])); } }
   return { buttons: o, axes: [p.axes[0] || 0, p.axes[1] || 0] };
 }
 // Name of the physical control behind a saved choice, for on-screen labels.

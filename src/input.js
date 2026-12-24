@@ -1,6 +1,6 @@
 import { clamp } from './util.js';
-import { normal, source, ACTIONS } from './pad.js';
-const mapKey = id => 'sm_pad_' + id;
+import { normal, source, forget, ACTIONS } from './pad.js';
+const mapKey = id => 'sm_pad2_' + id; // 2: setups saved by the first version could be wrong
 // Actions: steer throttle brake hand turbo gun fire special next prev jump shield look
 const HOLD = ['hand', 'turbo', 'gun', 'look'], EDGE = ['fire', 'special', 'next', 'prev', 'jump', 'shield', 'pause'];
 const KB1 = { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], hand: ['Space'], turbo: ['ShiftLeft'], gun: ['KeyF'], fire: ['KeyG'], special: ['KeyR'], next: ['KeyE'], prev: ['KeyQ'], jump: ['KeyC'], shield: ['KeyX'], look: ['KeyV'] };
@@ -12,15 +12,21 @@ export class Input {
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); this.mouse.l = this.mouse.r = false; });
     el.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.l = true; if (e.button === 2) this.mouse.rHit = true; if (e.button === 1) { this.mouse.mHit = true; e.preventDefault(); } }); addEventListener('mouseup', e => { if (e.button === 0) this.mouse.l = false; }); el.addEventListener('contextmenu', e => e.preventDefault()); el.addEventListener('wheel', e => { this.mouse.wheel += Math.sign(e.deltaY); }, { passive: true });
   }
-  rawPads() { try { return [...(navigator.getGamepads?.() || [])].filter(p => p && p.connected); } catch { return []; } }
+  rawPads() { try { this.blocked = !navigator.getGamepads; return Array.from(navigator.getGamepads?.() || []).filter(p => p && p.connected !== false && p.buttons.length); } catch { this.blocked = true; return []; } }
+  // The browser's own numbering, as the game first used it.
+  plain(p) { return { buttons: Array.from({ length: 17 }, (_, i) => p.buttons[i]?.value || (p.buttons[i]?.pressed ? 1 : 0)), axes: [...p.axes] }; }
+  one(p) { let n, M = null, drive = {}, steer; try { if (this.classic) throw 0; n = normal(p); M = this.map(p.id); for (const [k, , i] of ACTIONS) drive[k] = M?.[k] ? source(p, M[k]) : n.buttons[i]; steer = M?.left && M.right ? source(p, M.right) - source(p, M.left) : n.axes[0]; } catch { n = this.plain(p); M = null; for (const [k, , i] of ACTIONS) drive[k] = n.buttons[i]; steer = n.axes[0]; } return { index: p.index, id: p.id, raw: p, map: M, loose: p.mapping !== 'standard' && !M, drive, steer: steer || 0, buttons: n.buttons.map(v => ({ value: v, pressed: v > .5 })), axes: n.axes, vibrationActuator: p.vibrationActuator }; }
+  // Forget every saved setup and go back to the normal Xbox buttons.
+  reset() { this.maps = {}; this.classic = false; this.padPrev = []; forget(); try { for (const k of Object.keys(localStorage)) if (k.startsWith('sm_pad')) localStorage.removeItem(k); } catch {} }
   // Every controller, already translated to the Xbox layout. `drive` holds the per-action values, after any saved setup.
-  pads() { return this.rawPads().map(p => { const n = normal(p), M = this.map(p.id); const drive = {}; for (const [k, , i] of ACTIONS) drive[k] = M?.[k] ? source(p, M[k]) : n.buttons[i]; const ax = M?.left ? source(p, M.right) - source(p, M.left) : n.axes[0]; return { index: p.index, id: p.id, raw: p, map: M, drive, steer: ax, buttons: n.buttons.map(v => ({ value: v, pressed: v > .5 })), axes: n.axes, vibrationActuator: p.vibrationActuator }; }); }
+  pads() { return this.rawPads().map(p => this.one(p)); }
   map(id) { this.maps ||= {}; if (!(id in this.maps)) { try { this.maps[id] = JSON.parse(localStorage.getItem(mapKey(id)) || 'null'); } catch { this.maps[id] = null; } } return this.maps[id]; }
   saveMap(id, m) { (this.maps ||= {})[id] = m; try { m ? localStorage.setItem(mapKey(id), JSON.stringify(m)) : localStorage.removeItem(mapKey(id)); } catch {} }
   readKB(m, a) { const k = b => b.some(c => this.keys.has(c)), h = b => b.some(c => this.hit.has(c)); const s = (k(m.right) ? 1 : 0) - (k(m.left) ? 1 : 0); if (s) a.steer = s; if (k(m.up)) a.throttle = 1; if (k(m.down)) a.brake = 1; for (const q of HOLD) if (k(m[q])) a[q] = true; for (const q of EDGE) if (m[q] && h(m[q])) a[q] = true; }
   readPad(p, a) {
     const d = p.drive, pr = this.padPrev[p.index]?.drive || {}, on = k => d[k] > .5, e = k => on(k) && !(pr[k] > .5), dz = v => Math.abs(v) < .14 ? 0 : Math.sign(v) * Math.pow((Math.abs(v) - .14) / .86, 1.4), s = dz(clamp(p.steer || 0, -1, 1)), tr = v => v < .08 ? 0 : v;
-    if (s) a.steer = s; a.throttle = Math.max(a.throttle, tr(d.gas)); a.brake = Math.max(a.brake, tr(d.brake)); for (const k of HOLD) if (on(k)) a[k] = true; for (const k of EDGE) if (e(k)) a[k] = true; if (p.buttons.some(q => q.pressed)) this.lastDevice = 'pad';
+    if (s) a.steer = s; a.throttle = Math.max(a.throttle, tr(d.gas)); a.brake = Math.max(a.brake, tr(d.brake)); if (p.loose && !a.throttle && !a.brake) { const y = p.axes[1] || 0; if (y < -.5 || on('turbo')) a.throttle = 1; else if (y > .5) a.brake = 1; } // unknown layout: the stick can always drive
+    for (const k of HOLD) if (on(k)) a[k] = true; for (const k of EDGE) if (e(k)) a[k] = true; if (p.buttons.some(q => q.pressed)) this.lastDevice = 'pad';
   }
   blank() { return { steer: 0, throttle: 0, brake: 0 }; }
   // dev: 'solo' (everything) | 'kb1' | 'kb2' | 'pad<index>'
