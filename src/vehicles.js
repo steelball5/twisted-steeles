@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { surf } from './tex.js';
+import { cop, quad, cart, float, couch, dino, flats } from './vehicles2.js';
 const M4 = THREE.Matrix4, V = THREE.Vector3;
 const clean = g => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); n.clearGroups(); return n; };
 class Parts {
-  constructor() { this.g = {}; }
+  constructor() { this.g = {}; this.subs = {}; }
+  sub(name, x, y, z) { const q = this.subs[name] = new Parts(); q.at = [x, y, z]; return q; }
   add(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s) { const g = clean(geo.clone()); const m = new M4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)); if (s) m.scale(new V(...s)); m.setPosition(x, y, z); g.applyMatrix4(m); (this.g[mat] ||= []).push(g); return this; }
   box(mat, w, h, d, x, y, z, rx, ry, rz, r = .035) { return this.add(mat, new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w * .45, h * .45, d * .45)), x, y, z, rx, ry, rz); }
   two(mat, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0, r) { this.box(mat, w, h, d, x, y, z, rx, ry, rz, r); return this.box(mat, w, h, d, -x, y, z, rx, -ry, -rz, r); }
   cyl(mat, r1, r2, h, x, y, z, rx = 0, ry = 0, rz = 0, seg = 16) { return this.add(mat, new THREE.CylinderGeometry(r1, r2, h, seg), x, y, z, rx, ry, rz); }
-  build(mats) { const grp = new THREE.Group(); for (const k in this.g) { const m = new THREE.Mesh(mergeGeometries(this.g[k]), mats[k]); m.castShadow = !['glass', 'head', 'tail', 'glowA', 'lens', 'rev'].includes(k); m.receiveShadow = true; m.name = k; grp.add(m); } return grp; }
+  build(mats) { const grp = new THREE.Group(); for (const k in this.g) { const m = new THREE.Mesh(mergeGeometries(this.g[k]), mats[k]); m.castShadow = !['glass', 'head', 'tail', 'glowA', 'lens', 'rev', 'sirR', 'sirB', 'jet', 'lampG'].includes(k); m.receiveShadow = true; m.name = k; grp.add(m); } for (const n in this.subs) { const q = this.subs[n].build(mats); q.position.set(...this.subs[n].at); (grp.parts ||= {})[n] = q; grp.add(q); } return grp; }
 }
 // Extrude a side profile. pts are [z,y] from the front bottom, over the top, to the rear bottom.
 function profile(pts, w, { arches = [], yb = .4, bevel = .07, taper, curve = 0 } = {}) {
@@ -129,13 +131,14 @@ function boss(p) {
   for (const s of [-1, 1]) { p.cyl('trim', .18, .18, 2, s * 1.35, 4.15, F - 2.4, Math.PI / 2); p.cyl('steel', .12, .12, .6, s * 1.35, 4.15, F - 1.2, Math.PI / 2); }
   return { L, W, wr, ww: .7, zf: F - 1.7, zr: R + 1.4, extra: [R + 3.5], tx: W / 2 - .22, top: 4, fy: yb };
 }
-const builders = { pickup, suv, bus, hyper, buggy, boss };
+const H = { profile, front, lamps, bumper, flares, handles };
+const builders = { pickup, suv, bus, hyper, buggy, boss, cop: p => cop(p, H), quad: p => quad(p, H), cart: p => cart(p, H), float: p => float(p, H), couch: p => couch(p, H), dino: p => dino(p, H) };
 export function buildVehicle(d) {
-  const mats = makeMats(d.paint, d.accent, d.pattern), p = new Parts(); const dim = builders[d.kind](p, { ...d.opt, id: d.id });
+  const mats = Object.assign(makeMats(d.paint, d.accent, d.pattern), flats()), p = new Parts(); const dim = builders[d.kind](p, { ...d.opt, id: d.id });
   if (dim.se) { mats.u.uSe.value.set(...dim.se); mats.u.uSy.value.set(...dim.sy); } const root = new THREE.Group(), body = p.build(mats); root.add(body); if (dim.pl) { const pm = new THREE.Mesh(new THREE.PlaneGeometry(.46, .22), new THREE.MeshStandardMaterial({ map: signTex(d.plate || d.id.toUpperCase(), '#1d3f78', '#f4f6f4'), emissive: 0xffffff, emissiveMap: signTex(d.plate || d.id.toUpperCase(), '#1d3f78', '#f4f6f4'), emissiveIntensity: .35, roughness: .5 })); pm.position.set(0, dim.pl[0], dim.pl[1]); pm.rotation.y = Math.PI; body.add(pm); } const bl = new THREE.Mesh(new THREE.PlaneGeometry(dim.W * 1.5, dim.L * 1.22), new THREE.MeshBasicMaterial({ map: glowTex2(), color: 0, transparent: true, opacity: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); bl.rotation.x = -Math.PI / 2; bl.position.y = .05; bl.renderOrder = 2; root.add(bl); const wg = wheelGeo(dim.wr, dim.ww), wheels = [];
   const wb = wg.build(mats); for (const z of [dim.zf, ...(dim.extra || []), dim.zr]) for (const s of [-1, 1]) { const piv = new THREE.Group(), w = wb.clone(); piv.add(w); piv.position.set(s * dim.tx, dim.wr, z); root.add(piv); wheels.push({ piv, spin: w, front: z === dim.zf, y: dim.wr }); }
   const ug = new THREE.Mesh(new THREE.PlaneGeometry(dim.W * 1.7, dim.L * 1.15), new THREE.MeshBasicMaterial({ map: glowTex(), color: new THREE.Color(d.accent).multiplyScalar(.5), transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5 })); ug.rotation.x = -Math.PI / 2; ug.position.y = .07; ug.renderOrder = 3; root.add(ug);
-  return { root, body, wheels, mats, dim, glow: ug, blob: bl };
+  const parts = body.parts || {}; return { root, body, wheels, mats, dim, glow: ug, blob: bl, tick: dim.tick && ((c, t) => dim.tick(c, parts, t, wheels)) };
 }
 import { radial, signTex } from './tex.js';
 const glowTex2 = () => radial([[0, 1], [.45, .92], [.7, .5], [1, 0]]);

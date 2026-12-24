@@ -84,7 +84,7 @@ export class World {
   // ---------- navigation ----------
   buildNav() {
     const C = this.nc = 3, n = this.nn = Math.floor(this.S / C); this.nh = new Float32Array(n * n); this.nb = new Uint8Array(n * n);
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = (i + .5) * C - this.half, z = (j + .5) * C - this.half, h = this.surface(x, z); let lo = h, hi = h; for (const [a, b] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.2, 1.2], [-1.2, 1.2], [1.2, -1.2], [-1.2, -1.2]]) { const q = this.surface(x + a, z + b); lo = Math.min(lo, q); hi = Math.max(hi, q); } this.nh[j * n + i] = h; let b = hi - lo > 1.9 || i < 2 || j < 2 || i > n - 3 || j > n - 3 ? 1 : 0; for (const zn of this.zones) if (zn.avoid && this.inZone(zn, x, z, h, 2)) b = 1; this.nb[j * n + i] = b; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = (i + .5) * C - this.half, z = (j + .5) * C - this.half, h = this.surface(x, z); let lo = h, hi = h; for (const [a, b] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.2, 1.2], [-1.2, 1.2], [1.2, -1.2], [-1.2, -1.2]]) { const q = this.surface(x + a, z + b); lo = Math.min(lo, q); hi = Math.max(hi, q); } this.nh[j * n + i] = h; let b = hi - lo > 1.9 || i < 2 || j < 2 || i > n - 3 || j > n - 3 ? 1 : 0; for (const zn of this.zones) if (zn.avoid && this.inZone(zn, x, z, zn.type === 'water' ? h - 1.1 : h, 2)) b = 1; this.nb[j * n + i] = b; }
     this.nd = new Uint8Array(n * n); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const k = j * n + i; if (!this.nb[k] && (this.nb[k - 1] || this.nb[k + 1] || this.nb[k - n] || this.nb[k + n])) this.nd[k] = 1; }
     this._g = new Float32Array(n * n); this._f = new Int32Array(n * n); this._st = new Int32Array(n * n); this._sid = 0;
   }
