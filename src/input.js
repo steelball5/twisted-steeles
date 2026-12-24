@@ -1,4 +1,6 @@
 import { clamp } from './util.js';
+import { normal, source, ACTIONS } from './pad.js';
+const mapKey = id => 'sm_pad_' + id;
 // Actions: steer throttle brake hand turbo gun fire special next prev jump shield look
 const HOLD = ['hand', 'turbo', 'gun', 'look'], EDGE = ['fire', 'special', 'next', 'prev', 'jump', 'shield', 'pause'];
 const KB1 = { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], hand: ['Space'], turbo: ['ShiftLeft'], gun: ['KeyF'], fire: ['KeyG'], special: ['KeyR'], next: ['KeyE'], prev: ['KeyQ'], jump: ['KeyC'], shield: ['KeyX'], look: ['KeyV'] };
@@ -10,9 +12,16 @@ export class Input {
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); this.mouse.l = this.mouse.r = false; });
     el.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.l = true; if (e.button === 2) this.mouse.rHit = true; if (e.button === 1) { this.mouse.mHit = true; e.preventDefault(); } }); addEventListener('mouseup', e => { if (e.button === 0) this.mouse.l = false; }); el.addEventListener('contextmenu', e => e.preventDefault()); el.addEventListener('wheel', e => { this.mouse.wheel += Math.sign(e.deltaY); }, { passive: true });
   }
-  pads() { try { return [...(navigator.getGamepads?.() || [])].filter(p => p && p.connected); } catch { return []; } }
+  rawPads() { try { return [...(navigator.getGamepads?.() || [])].filter(p => p && p.connected); } catch { return []; } }
+  // Every controller, already translated to the Xbox layout. `drive` holds the per-action values, after any saved setup.
+  pads() { return this.rawPads().map(p => { const n = normal(p), M = this.map(p.id); const drive = {}; for (const [k, , i] of ACTIONS) drive[k] = M?.[k] ? source(p, M[k]) : n.buttons[i]; const ax = M?.left ? source(p, M.right) - source(p, M.left) : n.axes[0]; return { index: p.index, id: p.id, raw: p, map: M, drive, steer: ax, buttons: n.buttons.map(v => ({ value: v, pressed: v > .5 })), axes: n.axes, vibrationActuator: p.vibrationActuator }; }); }
+  map(id) { this.maps ||= {}; if (!(id in this.maps)) { try { this.maps[id] = JSON.parse(localStorage.getItem(mapKey(id)) || 'null'); } catch { this.maps[id] = null; } } return this.maps[id]; }
+  saveMap(id, m) { (this.maps ||= {})[id] = m; try { m ? localStorage.setItem(mapKey(id), JSON.stringify(m)) : localStorage.removeItem(mapKey(id)); } catch {} }
   readKB(m, a) { const k = b => b.some(c => this.keys.has(c)), h = b => b.some(c => this.hit.has(c)); const s = (k(m.right) ? 1 : 0) - (k(m.left) ? 1 : 0); if (s) a.steer = s; if (k(m.up)) a.throttle = 1; if (k(m.down)) a.brake = 1; for (const q of HOLD) if (k(m[q])) a[q] = true; for (const q of EDGE) if (m[q] && h(m[q])) a[q] = true; }
-  readPad(p, a) { const b = i => p.buttons[i]?.value || 0, pr = this.padPrev[p.index] || [], e = i => b(i) > .5 && !(pr[i] > .5); const dz = v => Math.abs(v) < .14 ? 0 : Math.sign(v) * Math.pow((Math.abs(v) - .14) / .86, 1.4); const s = dz(p.axes[0] || 0); if (s) a.steer = s; a.throttle = Math.max(a.throttle, b(7)); a.brake = Math.max(a.brake, b(6)); if (b(5) > .5) a.gun = true; if (e(4)) a.fire = true; if (e(3)) a.special = true; if (b(2) > .5) a.hand = true; if (b(0) > .5) a.turbo = true; if (e(1)) a.jump = true; if (e(15)) a.next = true; if (e(14)) a.prev = true; if (e(13)) a.shield = true; if (b(11) > .5 || b(12) > .5) a.look = true; if (e(9)) a.pause = true; if (p.buttons.some(q => q.pressed)) this.lastDevice = 'pad'; }
+  readPad(p, a) {
+    const d = p.drive, pr = this.padPrev[p.index]?.drive || {}, on = k => d[k] > .5, e = k => on(k) && !(pr[k] > .5), dz = v => Math.abs(v) < .14 ? 0 : Math.sign(v) * Math.pow((Math.abs(v) - .14) / .86, 1.4), s = dz(clamp(p.steer || 0, -1, 1)), tr = v => v < .08 ? 0 : v;
+    if (s) a.steer = s; a.throttle = Math.max(a.throttle, tr(d.gas)); a.brake = Math.max(a.brake, tr(d.brake)); for (const k of HOLD) if (on(k)) a[k] = true; for (const k of EDGE) if (e(k)) a[k] = true; if (p.buttons.some(q => q.pressed)) this.lastDevice = 'pad';
+  }
   blank() { return { steer: 0, throttle: 0, brake: 0 }; }
   // dev: 'solo' (everything) | 'kb1' | 'kb2' | 'pad<index>'
   read(dev) {
@@ -22,5 +31,5 @@ export class Input {
   // menu navigation from pads
   menu(only) { const o = {}; for (const p of this.pads()) { if (only !== undefined && p.index !== only) continue; const pr = this.padPrev[p.index] || [], e = i => (p.buttons[i]?.value || 0) > .5 && !(pr[i] > .5), ax = p.axes[0] || 0, ay = p.axes[1] || 0, px = pr.ax || 0, py = pr.ay || 0; if (p.buttons.some(q => q.pressed) || Math.abs(ax) > .6 || Math.abs(ay) > .6) this.lastDevice = 'pad'; if (e(9)) o.start = true; if (e(0) || e(9)) o.ok = true; if (e(1)) o.back = true; if (e(14) || ax < -.6 && px >= -.6) o.left = true; if (e(15) || ax > .6 && px <= .6) o.right = true; if (e(12) || ay < -.6 && py >= -.6) o.up = true; if (e(13) || ay > .6 && py <= .6) o.down = true; } return o; }
   rumble(dev, strong, ms) { const p = this.pads().find(q => q.index === +dev.slice(3)); try { p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strong), weakMagnitude: Math.min(1, strong * .7) })?.catch?.(() => {}); } catch {} }
-  end() { this.hit.clear(); this.mouse.rHit = this.mouse.mHit = false; this.mouse.wheel = 0; for (const p of this.pads()) { const a = p.buttons.map(b => b.value); a.ax = p.axes[0]; a.ay = p.axes[1]; this.padPrev[p.index] = a; } }
+  end() { this.hit.clear(); this.mouse.rHit = this.mouse.mHit = false; this.mouse.wheel = 0; for (const p of this.pads()) { const a = p.buttons.map(b => b.value); a.drive = p.drive; a.ax = p.axes[0]; a.ay = p.axes[1]; this.padPrev[p.index] = a; } }
 }
