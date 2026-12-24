@@ -25,6 +25,9 @@ float fogFactor=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
 #else
 float fogFactor=smoothstep(fogNear,fogFar,vFogDepth);
 #endif
+#ifdef STANDARD
+if(smS[0].w>0.){float smY=cameraPosition.y+(vec4(-vViewPosition,0.)*viewMatrix).y;fogFactor=max(fogFactor,smS[0].w*(1.-exp(-max(vFogDepth-10.,0.)*.02))*exp(-max(smY,0.)*.38));}
+#endif
 vec3 smFc=fogColor;
 #ifdef STANDARD
 smFc+=smG[0].rgb*pow(max(dot(normalize(-vViewPosition),smS[0].xyz),0.),5.)*smK[0].w;
@@ -38,5 +41,5 @@ export function lxPick(cam, focus, lamps, flashes, cars, sunDir, sunC, opt) {
   for (const o of flashes) if (o.t > 0 && n < 4) { const k = o.I * Math.max(0, o.t / o.max) * .13; put(o.x, o.y, o.z, 42, o.r * k, o.g * k, o.b * k, .06); }
   list.length = 0; for (const c of cars) if (c.alive && c.v && c.v.root.visible) list.push({ c, s: Math.hypot(c.pos.x - focus.x, c.pos.z - focus.z) * 1.1 + (c.pos === focus ? -99 : 12) }); for (const l of lamps) if (!l.off) list.push({ l, s: Math.hypot(l.x - focus.x, l.z - focus.z) - l.r }); list.sort((a, b) => a.s - b.s);
   const room = LX.max - n, edge = list[room] ? list[room].s : 90; for (let i = 0; i < room && i < list.length; i++) { const q = list[i], f = Math.min(1, Math.max(0, (edge - q.s) / 12)); if (q.c) { const c = q.c, m = c.v.dim, k = opt.head * f; d.set(0, 0, 1).applyQuaternion(c.quat); const X = d.x, Y = d.y - .1, Z = d.z; put(c.pos.x + X * m.L * .5, c.pos.y + m.fy + .55, c.pos.z + Z * m.L * .5, 46, 3.4 * k, 3 * k, 2.4 * k, .008, .8, X, Y, Z); } else { const l = q.l, k = l.a * f * opt.lamp; put(l.x, l.y, l.z, l.r * 2.4, l.cr * k, l.cg * k, l.cb * k, .012); } }
-  LX.K[0] = n; LX.K[1] = opt.key; LX.K[2] = opt.rim; LX.K[3] = opt.glow; v.copy(sunDir).transformDirection(V); LX.S.set([v.x, v.y, v.z, 0]); LX.G.set([sunC.r, sunC.g, sunC.b, 0]); LX.R.set([sunC.r * .7 + .3, sunC.g * .7 + .3, sunC.b * .7 + .3, 0]);
+  LX.K[0] = n; LX.K[1] = opt.key; LX.K[2] = opt.rim; LX.K[3] = opt.glow; v.copy(sunDir).transformDirection(V); LX.S.set([v.x, v.y, v.z, opt.mist || 0]); LX.G.set([sunC.r, sunC.g, sunC.b, 0]); LX.R.set([sunC.r * .7 + .3, sunC.g * .7 + .3, sunC.b * .7 + .3, 0]);
 }

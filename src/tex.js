@@ -70,6 +70,11 @@ export function radial(stops = [[0, 1], [1, 0]]) {
   for (const [p, a] of stops) gr.addColorStop(p, `rgba(255,255,255,${a})`); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   return cache[key] = toTex(c, { repeat: false });
 }
+let leafT; // a spray of small leaves on clear, for tree canopies
+export function leafTex() {
+  if (leafT) return leafT; const c = canvas(256), g = c.getContext('2d'), r = rng(88); for (let i = 0; i < 210; i++) { const a = r(6.283), d = Math.sqrt(r()) * 104, x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d, k = r(120, 255) | 0, L = r(11, 19); g.save(); g.translate(x, y); g.rotate(r(6.283)); g.fillStyle = `rgb(${k * .92 | 0},${k},${k * .72 | 0})`; g.beginPath(); g.moveTo(-L, 0); g.quadraticCurveTo(0, -L * .62, L, 0); g.quadraticCurveTo(0, L * .62, -L, 0); g.fill(); g.restore(); }
+  return leafT = toTex(c, { repeat: false });
+}
 export function frondTex() {
   if (cache.frond) return cache.frond; const c = canvas(128, 512), g = c.getContext('2d'), r = rng(9); for (let i = 0; i < 74; i++) for (const s of [-1, 1]) { const y = 500 - i * 6.6, L = Math.sin(Math.min(1, i / 60 + .16) * Math.PI) * 58 + 6, k = 110 + r(90) | 0; g.strokeStyle = `rgb(${k * .8 | 0},${k},${k * .6 | 0})`; g.lineWidth = 4.2; g.beginPath(); g.moveTo(64, y); g.quadraticCurveTo(64 + s * L * .6, y - 6, 64 + s * L, y - 30 - r(10)); g.stroke(); }
   g.strokeStyle = '#b5b06a'; g.lineWidth = 5; g.beginPath(); g.moveTo(64, 512); g.lineTo(64, 14); g.stroke(); return cache.frond = toTex(c, { repeat: false });
