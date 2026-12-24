@@ -12,7 +12,7 @@ class Particles {
     this.attrs = [at('iP', this.p, 3), at('iV', this.v, 3), at('iC', this.c, 4), at('iS', this.s, 4)]; g.instanceCount = 0;
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { map: { value: smokeAtlas() } },
       vertexShader: `attribute vec3 iP,iV;attribute vec4 iC,iS;varying vec2 vU;varying vec4 vC;varying float vS;varying float vA;
-      void main(){vC=iC;vS=iS.z;vA=iS.w;vU=position.xy;vec4 mv=viewMatrix*vec4(iP,1.);vec2 q=position.xy*iS.x;
+      void main(){vC=iC;vC.a*=smoothstep(1.,6.5,-(viewMatrix*vec4(iP,1.)).z);vS=iS.z;vA=iS.w;vU=position.xy;vec4 mv=viewMatrix*vec4(iP,1.);vec2 q=position.xy*iS.x;
       if(iS.z>0.){vec3 vv=(viewMatrix*vec4(iV,0.)).xyz;vec2 d=vv.xy;float l=length(d);d=l>.001?d/l:vec2(0.,1.);float len=iS.x+l*iS.z;q=d*position.y*len+vec2(d.y,-d.x)*position.x*iS.x;}
       else{float c=cos(iS.y),s=sin(iS.y);q=mat2(c,s,-s,c)*q;}
       mv.xy+=q;gl_Position=projectionMatrix*mv;}`,
@@ -64,7 +64,7 @@ const _a = new V(), _b = new V(), _m = new THREE.Matrix4(), _q = new THREE.Quate
 export class FX {
   constructor(scene, world) {
     this.scene = scene; this.world = world; this.add = new Particles(scene, 3600, true); this.smk = new Particles(scene, 1500, false); this.beams = new Beams(scene);
-    this.lights = []; for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xffffff, 0, 45, 1.6); l.position.set(0, -50, 0); scene.add(l); this.lights.push({ l, t: 0, max: 1, I: 0 }); }
+    this.lights = []; for (let i = 0; i < 6; i++) this.lights.push({ t: 0, max: 1, I: 0, x: 0, y: -50, z: 0, r: 1, g: 1, b: 1 });
     this.rings = []; const rg = new THREE.RingGeometry(.82, 1, 64); for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); m.visible = false; m.rotation.x = -Math.PI / 2; scene.add(m); this.rings.push({ m, t: 0 }); }
     this.dc = 260; this.debris = []; this.dm = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(.5, 0), new THREE.MeshStandardMaterial({ roughness: .7, metalness: .3 }), this.dc); this.dm.castShadow = true; this.dm.frustumCulled = false; this.dm.count = 0; this.dm.setColorAt(0, new THREE.Color()); scene.add(this.dm);
     // skid marks and scorches
@@ -72,7 +72,7 @@ export class FX {
     this.skm = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide })); this.skm.frustumCulled = false; this.skm.renderOrder = 2; scene.add(this.skm);
     this.sc = []; this.sci = 0; for (let i = 0; i < 26; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: radial([[0, .95], [.4, .7], [.75, .25], [1, 0]]), color: 0x050403, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); m.visible = false; m.renderOrder = 1; scene.add(m); this.sc.push(m); }
   }
-  flash(p, col, I = 60, t = .25, y = 1.5) { let o = this.lights[0]; for (const l of this.lights) if (l.t <= 0) { o = l; break; } else if (l.t < o.t) o = l; o.l.position.set(p.x, p.y + y, p.z); o.l.color.setRGB(...col); o.t = o.max = t; o.I = I; }
+  flash(p, col, I = 60, t = .25, y = 1.5) { let o = this.lights[0]; for (const l of this.lights) if (l.t <= 0) { o = l; break; } else if (l.t < o.t) o = l; o.x = p.x; o.y = p.y + y; o.z = p.z; o.r = col[0]; o.g = col[1]; o.b = col[2]; o.t = o.max = t; o.I = I; }
   ring(p, col, R, life = .5, y = .4) { const o = this.rings.find(r => r.t <= 0) || this.rings[0]; o.t = o.life = life; o.R = R; o.m.visible = true; o.m.material.color.setRGB(...col); o.m.position.set(p.x, p.y + y, p.z); }
   sparks(p, n = 8, col = [6, 3, 1], sp = 12, up = 5, size = .045) { for (let i = 0; i < n; i++) this.add.add(p.x, p.y, p.z, rnd(-sp, sp), rnd(0, up + sp * .5), rnd(-sp, sp), col[0], col[1], col[2], 1, size, rnd(.25, .7), { grav: 24, drag: 1, stretch: .035, cool: 2 }); }
   fire(p, n = 1, s = 1, vy = 3, spread = .5) { for (let i = 0; i < n; i++) this.add.add(p.x + rnd(-spread, spread), p.y + rnd(0, .3), p.z + rnd(-spread, spread), rnd(-1, 1), rnd(vy * .5, vy), rnd(-1, 1), 3.2, 1.15, .28, .75, s * rnd(.35, .8), rnd(.3, .65), { grow: s * .3, drag: .5, spin: rnd(-3, 3), cool: 2.2 }); }
@@ -80,10 +80,10 @@ export class FX {
   dust(p, col, n = 1, s = 1, a = .3) { for (let i = 0; i < n; i++) this.smk.add(p.x + rnd(-.3, .3), p.y + .15, p.z + rnd(-.3, .3), rnd(-1.5, 1.5), rnd(.4, 1.8), rnd(-1.5, 1.5), col[0], col[1], col[2], a, s * rnd(.35, .7), rnd(.5, 1.2), { grow: 1.8 * s, drag: 1.4, spin: rnd(-1, 1) }); }
   glow(p, col, s, life) { this.add.add(p.x, p.y, p.z, 0, 0, 0, col[0], col[1], col[2], 1, s, life, { soft: true }); }
   explosion(p, s = 1, col) {
-    const c = col || [1, .55, .2]; this.flash(p, c, 110 * s, .4); this.glow(p, [c[0] * 2, c[1] * 2, c[2] * 2], 3 * s, .12);
-    for (let i = 0; i < 14 * s + 6; i++) { const a = rnd(TAU), e = rnd(1), sp = rnd(3, 11) * Math.sqrt(s); this.add.add(p.x, p.y + .3, p.z, Math.cos(a) * sp, e * sp * .9 + 1, Math.sin(a) * sp, c[0] * 2.6, c[1] * 1.7, c[2] * 1.3, .7, s * rnd(.6, 1.25), rnd(.35, .8), { grow: s * 1.5, drag: 2.8, spin: rnd(-3, 3), cool: 2.2 }); }
-    for (let i = 0; i < 7 * s + 4; i++) { const a = rnd(TAU), sp = rnd(1, 5) * s; this.smk.add(p.x, p.y + .6, p.z, Math.cos(a) * sp, rnd(2, 5), Math.sin(a) * sp, .07, .065, .06, .75, s * rnd(1, 1.7), rnd(1.4, 2.8), { grow: s * 1.6, drag: 1.4, spin: rnd(-.8, .8) }); }
-    this.sparks(p, 16 * s + 6, [c[0] * 7, c[1] * 5, c[2] * 3], 15 * Math.sqrt(s), 9); this.ring(p, [c[0] * 1.6, c[1] * 1.3, c[2]], 7 * s, .35); this.scorch(p, 3.4 * s);
+    const c = col || [1, .55, .2]; this.flash(p, c, 70 * Math.min(s, 2.5), .45); this.glow(p, [c[0] * 1.2, c[1] * 1.2, c[2] * 1.2], 2.1 * s, .1);
+    for (let i = 0; i < 9 * s + 6; i++) { const a = rnd(TAU), e = rnd(1), sp = rnd(3, 11) * Math.sqrt(s); this.add.add(p.x, p.y + .3, p.z, Math.cos(a) * sp, e * sp * .9 + 1, Math.sin(a) * sp, c[0] * 1.7, c[1] * 1.0, c[2] * .7, .62, s * rnd(.5, 1.1), rnd(.35, .8), { grow: s * 1.5, drag: 2.8, spin: rnd(-3, 3), cool: 2.2 }); }
+    for (let i = 0; i < 9 * s + 5; i++) { const a = rnd(TAU), sp = rnd(1, 5) * s; this.smk.add(p.x, p.y + .6, p.z, Math.cos(a) * sp, rnd(2, 5), Math.sin(a) * sp, .07, .065, .06, .75, s * rnd(1, 1.7), rnd(1.4, 2.8), { grow: s * 1.6, drag: 1.4, spin: rnd(-.8, .8) }); }
+    for (let i = 0; i < 9 * s; i++) this.add.add(p.x + rnd(-s, s), p.y + rnd(.5, 1.5), p.z + rnd(-s, s), rnd(-4, 4), rnd(4, 11), rnd(-4, 4), c[0] * 5, c[1] * 3.4, c[2] * 2, 1, rnd(.03, .07), rnd(1, 2.4), { grav: 5, drag: .9, cool: .9, soft: true }); this.sparks(p, 16 * s + 6, [c[0] * 7, c[1] * 5, c[2] * 3], 15 * Math.sqrt(s), 9); this.ring(p, [c[0] * 1.6, c[1] * 1.3, c[2]], 7 * s, .35); this.scorch(p, 3.4 * s);
   }
   lightning(a, b, col = [1.6, 2.6, 6], w = .11, life = .16, jag = .13) {
     const d = _a.copy(b).sub(a).length(), n = Math.max(3, Math.min(16, (d / 1.6) | 0)); let px = a.x, py = a.y, pz = a.z;
@@ -94,7 +94,7 @@ export class FX {
   skid(a, b, w, al, col) { const i = this.ski++ % this.sk, dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l * w, nz = dx / l * w, p = this.skp, o = i * 12; p[o] = a.x + nx; p[o + 1] = a.y; p[o + 2] = a.z + nz; p[o + 3] = a.x - nx; p[o + 4] = a.y; p[o + 5] = a.z - nz; p[o + 6] = b.x + nx; p[o + 7] = b.y; p[o + 8] = b.z + nz; p[o + 9] = b.x - nx; p[o + 10] = b.y; p[o + 11] = b.z - nz; for (let k = 0; k < 4; k++) { const q = i * 16 + k * 4; this.ska[q] = col[0]; this.ska[q + 1] = col[1]; this.ska[q + 2] = col[2]; this.ska[q + 3] = al; } this.skd = true; }
   update(dt) {
     this.add.update(dt); this.smk.update(dt); this.beams.update(dt);
-    for (const o of this.lights) { if (o.t > 0) { o.t -= dt; o.l.intensity = o.I * Math.max(0, o.t / o.max); } else o.l.intensity = 0; }
+    for (const o of this.lights) if (o.t > 0) o.t -= dt;
     for (const o of this.rings) if (o.t > 0) { o.t -= dt; const k = 1 - o.t / o.life, s = o.R * (1 - (1 - k) * (1 - k)); o.m.scale.setScalar(Math.max(.01, s)); o.m.material.opacity = Math.max(0, 1 - k); if (o.t <= 0) o.m.visible = false; }
     let n = 0; for (let i = 0; i < this.debris.length; i++) { const d = this.debris[i]; d.t -= dt; if (d.t <= 0) { this.debris.splice(i--, 1); continue; } d.v.y -= 25 * dt; d.p.addScaledVector(d.v, dt); const h = this.world.height(d.p.x, d.p.z) + d.s * .25; if (d.p.y < h) { d.p.y = h; d.v.y = Math.abs(d.v.y) * .35; d.v.x *= .6; d.v.z *= .6; d.w.multiplyScalar(.5); } d.r.addScaledVector(d.w, dt); const s = d.s * Math.min(1, d.t); _m.compose(d.p, _q.setFromEuler(_e.set(d.r.x, d.r.y, d.r.z)), _s.set(s, s * d.sy, s)); this.dm.setMatrixAt(n, _m); this.dm.setColorAt(n, d.c); n++; }
     this.dm.count = n; if (n) { this.dm.instanceMatrix.needsUpdate = true; this.dm.instanceColor.needsUpdate = true; }
